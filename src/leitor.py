@@ -1,49 +1,49 @@
+from pathlib import Path
+
 import pandas as pd
 
+from erros import AbaInvalida, ColunaFaltando, PlanilhaNaoEncontrada
 from utils import formatar_minuto
 
-def carregar_elenco(caminho_arquivo):
-    
+COLUNAS_ELENCO = {"#", "Nome", "Time", "Pos"}
+COLUNAS_EVENTOS = {"Partida", "Jogador", "Tipo", "Resultado Chute", "xG", "Obs", "Minuto"}
 
-    # Lê a aba Elenco
-    df = pd.read_excel(
-        caminho_arquivo,
-        sheet_name="Elenco",
-        header=3
-    )
 
-    # Remove espaços invisíveis dos nomes das colunas
+def _ler_aba(caminho: Path, aba: str) -> pd.DataFrame:
+    caminho = Path(caminho)
+    if not caminho.exists():
+        raise PlanilhaNaoEncontrada(f"Planilha não encontrada: {caminho}")
+    try:
+        df = pd.read_excel(caminho, sheet_name=aba, header=3)
+    except ValueError as e:
+        raise AbaInvalida(f"A aba '{aba}' não existe em {caminho.name}.") from e
     df.columns = df.columns.str.strip()
+    return df
 
-    jogadores = {}
 
-    # Percorre cada jogador
+def carregar_elenco(caminho_arquivo: Path) -> dict[str, dict]:
+    df = _ler_aba(caminho_arquivo, "Elenco")
+    faltando = COLUNAS_ELENCO - set(df.columns)
+    if faltando:
+        raise ColunaFaltando(f"Colunas faltando na aba 'Elenco': {sorted(faltando)}")
+
+    jogadores: dict[str, dict] = {}
     for _, linha in df.iterrows():
-
-        jogador_id = int(linha["#"])
         nome = str(linha["Nome"]).strip()
-        time = str(linha["Time"]).strip()
-        posicao = str(linha["Pos"]).strip()
-
+        if not nome or nome.lower() == "nan":
+            continue
         jogadores[nome] = {
-            "id": jogador_id,
-            "time": time,
-            "posicao": posicao
+            "id": int(linha["#"]),
+            "time": str(linha["Time"]).strip(),
+            "posicao": str(linha["Pos"]).strip().upper(),
         }
-
     return jogadores
 
 
-def carregar_eventos(caminho_arquivo):
-
-    df = pd.read_excel(
-        caminho_arquivo,
-        sheet_name="Eventos",
-        header=3
-    )
-
-    df.columns = df.columns.str.strip()
-
+def carregar_eventos(caminho_arquivo: Path) -> pd.DataFrame:
+    df = _ler_aba(caminho_arquivo, "Eventos")
+    faltando = COLUNAS_EVENTOS - set(df.columns)
+    if faltando:
+        raise ColunaFaltando(f"Colunas faltando na aba 'Eventos': {sorted(faltando)}")
     df["Minuto"] = df["Minuto"].apply(formatar_minuto)
-
     return df
